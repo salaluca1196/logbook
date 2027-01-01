@@ -1,14 +1,12 @@
 // Keeps a copy of the app on the device so it opens without internet.
 // Your flights are not here: they stay in the browser's own storage.
-const VERSION = 'logbook-v1';
-const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
-self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
-self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
+const VERSION = 'logbook-v2.0';
+const FILES = ['./', 'index.html', 'app.css', 'core.js', 'strings.js', 'calc.js', 'ui.js', 'ui2.js', 'airports.txt', 'land.json', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())); });
+self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((n) => n.startsWith('logbook') && n !== VERSION).map((n) => caches.delete(n)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
-  const req = e.request;
-  if (req.method !== 'GET') return;
-  const url = new URL(req.url);
-  if (url.origin !== location.origin) { e.respondWith(caches.open(VERSION).then((c) => c.match(req).then((hit) => hit || fetch(req).then((res) => { if (res.ok || res.type === 'opaque') c.put(req, res.clone()); return res; }).catch(() => hit)))); return; }
-  // app files: use the network when there is one (to get updates), otherwise the saved copy
-  e.respondWith(fetch(req).then((res) => { if (res.ok) caches.open(VERSION).then((c) => c.put(req, res.clone())); return res; }).catch(() => caches.match(req).then((hit) => hit || caches.match('./index.html'))));
+  const q = e.request; if (q.method !== 'GET' || new URL(q.url).origin !== location.origin) return;
+  const big = /airports\.txt|land\.json|\.png$/.test(q.url), saved = () => caches.open(VERSION).then((c) => c.match(q, { ignoreSearch: true })).then((h) => h || (q.mode === 'navigate' ? caches.open(VERSION).then((c) => c.match('index.html')) : undefined));
+  const net = () => fetch(q, { cache: 'no-cache' }).then((r) => { if (r.ok) { const c = r.clone(); caches.open(VERSION).then((k) => k.put(q, c)); } return r; });
+  e.respondWith(big ? saved().then((h) => h || net()) : Promise.race([net(), new Promise((_, no) => setTimeout(no, 4000))]).catch(() => saved().then((h) => h || net())));
 });
